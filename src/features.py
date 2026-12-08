@@ -61,7 +61,6 @@ def build_features(sessions: pd.DataFrame, events: pd.DataFrame) -> pd.DataFrame
     ev["dt_sec"] = ev.groupby("cookie_id")["event_ts"].diff().dt.total_seconds()
     ev["is_fast"] = np.where(ev["dt_sec"].notna(), (ev["dt_sec"] <= 3.0).astype(float), np.nan)
 
-    # Флаги поведенческих групп и технических сигналов
     ev["is_scraping"] = ev["event_name"].isin(SCRAPING_EVENTS).astype(float)
     ev["is_engagement"] = ev["event_name"].isin(ENGAGEMENT_EVENTS).astype(float)
     ev["is_contact"] = ev["event_name"].isin(CONTACT_EVENTS).astype(float)
@@ -74,7 +73,6 @@ def build_features(sessions: pd.DataFrame, events: pd.DataFrame) -> pd.DataFrame
     else:
         ev["has_pointer"] = 0.0
 
-    # Агрегация по cookie_id
     agg = ev.groupby("cookie_id").agg(
         events_count=("event_ts", "size"),
         ts_min=("event_ts", "min"),
@@ -96,11 +94,9 @@ def build_features(sessions: pd.DataFrame, events: pd.DataFrame) -> pd.DataFrame
         pointer_share=("has_pointer", "mean"),
     )
 
-    # Длительность и интенсивность активности
     agg["active_duration_sec"] = (agg["ts_max"] - agg["ts_min"]).dt.total_seconds().clip(lower=0.0)
     agg["events_per_minute"] = agg["events_count"] / (agg["active_duration_sec"] / 60.0 + 1.0)
 
-    # Основная платформа сессии (самая частая)
     primary_plat = (
         ev.groupby(["cookie_id", "platform"])
         .size()
@@ -111,12 +107,9 @@ def build_features(sessions: pd.DataFrame, events: pd.DataFrame) -> pd.DataFrame
         .rename("primary_platform")
     )
 
-    # Присоединяем к полному списку сессий (сохраняем даже сессии с 0 событий)
     feat = feat.join(primary_plat, how="left").join(agg, how="left")
     feat["primary_platform"] = feat["primary_platform"].fillna("other")
 
-    # Для счётчиков и долей заполняем пропуски нулями; для пауз и глубины поиска оставляем NaN
-    # (их заполнит SimpleImputer(strategy='median') внутри Pipeline строго по обучающей выборке)
     zero_cols = [
         "events_count",
         "active_duration_sec",
@@ -139,7 +132,6 @@ def build_features(sessions: pd.DataFrame, events: pd.DataFrame) -> pd.DataFrame
 
 
 def prepare_dataset(sessions_df: pd.DataFrame, events_df: pd.DataFrame, min_sessions: int = 100):
-    """Сквозная подготовка: проверка качества Q1–Q8 + очистка + расчёт признаков."""
     sessions_clean, events_clean, report = check_and_clean_data(sessions_df, events_df, min_sessions=min_sessions)
     if report["status"] != "ok":
         return pd.DataFrame(), report
