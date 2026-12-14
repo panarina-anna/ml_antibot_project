@@ -1,10 +1,9 @@
 from pathlib import Path
 
-
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
-RAW_DATA_PATH = BASE_DIR / "data" / "raw"
-INCOMING_DIR = BASE_DIR / "data" / "incoming"
+RAW_DATA_PATH = DATA_DIR / "raw"
+INCOMING_DIR = DATA_DIR / "incoming"
 DB_PATH = DATA_DIR / "antibot_system.db"
 
 MODELS_DIR = BASE_DIR / "models"
@@ -24,9 +23,13 @@ MIN_RECALL = 0.70
 MIN_BATCH_SESSIONS = 100
 MAX_DUPLICATE_SHARE = 0.05
 
+SCREEN_MAX_X = 1920
+SCREEN_MAX_Y = 1080
+PTR_RIGHT_ZONE_X = 1300
+
 SUSPICIOUS_UA_REGEX = (
-    r"python-requests|go-http-client|curl|wget|scrapy|headless|"
-    r"selenium|playwright|puppeteer|bot|spider|crawler"
+    r"python-requests|python-urllib3|urllib|node-fetch|go-http-client|"
+    r"curl|wget|scrapy|headless|selenium|playwright|puppeteer|bot|spider|crawler"
 )
 
 SCRAPING_EVENTS = ("item_view", "search_results_view", "seller_page_view")
