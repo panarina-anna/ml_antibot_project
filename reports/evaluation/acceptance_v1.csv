@@ -1,0 +1,5 @@
+metric,value,minimum,passed
+pr_auc,0.7456941004702724,0.65,True
+precision,0.68,0.55,True
+recall,0.6954545454545454,0.7,False
+pr_auc_gain,0.6639401056727994,0.1,True
