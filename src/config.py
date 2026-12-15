@@ -9,6 +9,8 @@ DB_PATH = DATA_DIR / "antibot_system.db"
 MODELS_DIR = BASE_DIR / "models"
 REPORTS_DIR = BASE_DIR / "reports"
 FIGURES_DIR = REPORTS_DIR / "figures"
+EVALUATION_DIR = REPORTS_DIR / "evaluation"
+EVALUATION_FIGURES_DIR = EVALUATION_DIR / "figures"
 
 EVENTS_PATH = RAW_DATA_PATH / "events.csv"
 TRAIN_PATH = RAW_DATA_PATH / "train.csv"
@@ -18,8 +20,36 @@ NUM_BATCHES = 4
 RANDOM_STATE = 42
 OOT_TRAIN_FRAC = 0.65
 OOT_VAL_FRAC = 0.15
-MIN_RECALL = 0.70
 
+# Критерии приёмки модели на отложенной выборке
+MIN_PR_AUC = 0.65
+MIN_PRECISION = 0.55
+MIN_RECALL = 0.70
+MIN_PR_AUC_GAIN = 0.10  # Прирост PR-AUC относительно DummyBaseline
+
+# Стоимость ошибок в условных единицах
+COST_FP = 2  # Человека приняли за бота
+COST_FN = 1  # Бота приняли за человека
+
+# Бутстреп для оценки качества
+N_BOOTSTRAP = 1000
+CONFIDENCE_LEVEL = 0.95
+
+# Мониторинг новых порций
+PSI_WARNING = 0.10
+PSI_CRITICAL = 0.25
+PSI_FEATURES = (
+    "dt_q75", "dt_median", "contact_share", "ptr_x_std", "items_per_category",
+)
+MAX_PREDICTED_BOT_SHARE = 0.12
+MAX_ANOMALY_SHARE = 0.20
+MAX_MISSING_PLATFORM_SHARE = 0.05
+
+# Мониторинг после получения разметки
+MAX_PR_AUC_DROP = 0.05
+MAX_BOT_SHARE_GAP = 0.05  # Разница между прогнозной и фактической долей ботов
+
+# Проверки качества данных
 MIN_BATCH_SESSIONS = 100
 MAX_DUPLICATE_SHARE = 0.05
 
