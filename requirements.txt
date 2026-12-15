@@ -1,0 +1,15 @@
+numpy==2.3.5
+scipy==1.17.0
+pandas==2.2.3
+matplotlib==3.10.8
+joblib==1.5.3
+scikit-learn==1.9.1
+pytest==9.2.0
+streamlit==1.68.0
+altair==6.4.0
+fastapi==0.141.1
+pydantic==2.13.4
+uvicorn==0.52.1
+starlette==1.6.0
+httpx2==2.18.1
+anyio==4.13.0

@@ -1,0 +1,3 @@
+-r requirements.txt
+seaborn>=0.13.2,<0.14
+jupyterlab>=4,<5

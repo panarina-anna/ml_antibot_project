@@ -1,0 +1,5 @@
+batch,n_sessions,n_events,n_predicted_bots,predicted_bot_events,predicted_bot_share,anomaly_share,mean_score,max_psi,seconds
+batch_01,1228,22317,116,3066,0.0945,0.0154,0.0649,0.0145,3.1112
+batch_02,1227,21508,101,3042,0.0823,0.0148,0.0617,0.0097,2.3113
+batch_03,1227,21471,118,3087,0.0962,0.0142,0.0706,0.0088,2.6329
+batch_04,1227,23053,131,4916,0.1068,0.0153,0.0889,0.0207,2.0573

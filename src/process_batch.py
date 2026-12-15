@@ -1,4 +1,10 @@
+import argparse
+import hashlib
 import json
+import sqlite3
+import time
+from contextlib import closing
+from pathlib import Path
 
 import matplotlib
 import numpy as np
@@ -8,6 +14,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from src.config import (
+    DB_PATH,
+    EVENTS_PATH,
     EVALUATION_DIR,
     INCOMING_DIR,
     MAX_ANOMALY_SHARE,
@@ -28,6 +36,8 @@ from src.config import (
 from src.evaluate import load_model, prepare_data
 from src.features import ALL_FEATURES, prepare_dataset
 from src.train import compute_metrics
+from src.storage import SCHEMA, save_results
+from src.registry import load_active_model
 
 
 OUTPUT_DIR = REPORTS_DIR / "batches"
@@ -86,7 +96,7 @@ def check_limits(row):
     return " | ".join(alerts) or "Продолжить наблюдение"
 
 
-def process_batch(path, events, model, threshold, reference):
+def calculate_batch(path, events, model, threshold, reference, baseline_ap=None):
     """Проверяем Q1–Q8 до расчёта прогнозов и PSI."""
     try:
         sessions = pd.read_csv(path)
@@ -100,7 +110,7 @@ def process_batch(path, events, model, threshold, reference):
     row = {"batch": path.stem, "status": report["status"], "n_sessions": len(sessions)}
     if report["status"] != "ok":
         row["action"] = "Отклонить порцию"
-        return row, report
+        return row, report, data, None
 
     stats = report["stats"]
     scores = model.predict_proba(data[ALL_FEATURES])[:, 1]
@@ -135,11 +145,19 @@ def process_batch(path, events, model, threshold, reference):
         row.update(compute_metrics(y, scores, threshold))
         if not flagged.any():
             row["precision"] = np.nan
-        test_metrics = pd.read_csv(EVALUATION_DIR / "test_metrics_v1.csv", index_col="model_name")
-        row["ap_drop"] = test_metrics.loc["HistGradientBoosting", "pr_auc"] - row["pr_auc"]
+        if baseline_ap is None:
+            test_metrics = pd.read_csv(EVALUATION_DIR / "test_metrics_v1.csv", index_col="model_name")
+            baseline_ap = test_metrics.loc["HistGradientBoosting", "pr_auc"]
+        row["ap_drop"] = baseline_ap - row["pr_auc"]
         row["actual_bot_share"] = y.mean()
         row["bot_share_gap"] = abs(y.mean() - flagged.mean())
     row["action"] = check_limits(row)
+    return row, report, data, scores
+
+
+def process_batch(path, events, model, threshold, reference):
+    """Режим практики 4 без записи в базу."""
+    row, report, _, _ = calculate_batch(path, events, model, threshold, reference)
     return row, report
 
 
@@ -175,7 +193,7 @@ def plot_monitoring(summary):
     plt.close(fig)
 
 
-def main():
+def run_reports():
     paths = [INCOMING_DIR / f"batch_{i:02d}.csv" for i in range(1, NUM_BATCHES + 1)]
     if not all(path.exists() for path in paths):
         raise FileNotFoundError("Не хватает порций. Выполните python src/data_split.py")
@@ -208,6 +226,87 @@ def main():
     else:
         (OUTPUT_DIR / "monitoring_v1.png").unlink(missing_ok=True)
     print(f"Результаты сохранены в {OUTPUT_DIR}")
+
+
+def update_batch(path, db_path=DB_PATH):
+    """Обрабатываем одну порцию и записываем результат запуска в runs."""
+    started = time.perf_counter()
+    path = Path(path)
+    batch = path.stem
+    version = None
+    digest = None
+    n = 0
+
+    with closing(sqlite3.connect(db_path, timeout=60)) as db, db:
+        db.executescript(SCHEMA)
+        db.execute("BEGIN IMMEDIATE")
+
+        def finish(status, message):
+            elapsed = time.perf_counter() - started
+            db.execute(
+                "INSERT INTO runs (batch, status, n, version, seconds, message, sha) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (batch, status, n, version, elapsed, message, digest),
+            )
+            print(f"{batch} — {status}, {elapsed:.2f} с. {message}")
+            if status == "ok":
+                count = db.execute("SELECT COUNT(*) FROM runs WHERE status='ok' AND version=?",
+                                   (version,)).fetchone()[0]
+                if count % NUM_BATCHES == 0:
+                    print("Плановый пересмотр модели. Выполните python -m src.retrain")
+            return status
+
+        if not path.is_file():
+            return finish("rejected", "Файл порции не найден.")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        previous = db.execute(
+            "SELECT sha, n, version FROM runs WHERE batch = ? AND status = 'ok'",
+            (batch,),
+        ).fetchone()
+        if previous:
+            if digest != previous[0]:
+                return finish("rejected", "Под этим именем уже принята другая порция.")
+            _, n, version = previous
+            return finish("skipped", "Эта порция уже обработана.")
+
+        try:
+            model, passport = load_active_model()
+            version = passport["version"]
+            if version == "v1":
+                reference_path = OUTPUT_DIR / "psi_reference_v1.json"
+                reference = json.loads(reference_path.read_text(encoding="utf-8"))
+                baseline_ap = None
+            else:
+                reference = passport["psi_reference"]
+                baseline_ap = passport["control_metrics"]["pr_auc"]
+            if set(reference) != set(PSI_FEATURES):
+                raise ValueError("Состав признаков PSI не совпадает с конфигурацией.")
+            events = pd.read_csv(EVENTS_PATH)
+            threshold = passport["threshold"]
+            row, report, data, scores = calculate_batch(
+                path, events, model, threshold, reference, baseline_ap
+            )
+        except (OSError, ValueError, KeyError) as error:
+            return finish("rejected", str(error))
+
+        n = row["n_sessions"]
+        if row["status"] != "ok":
+            return finish("rejected", " | ".join(report["errors"]))
+
+        save_results(db, row, data, scores, threshold, version)
+        print(f"Сессий {n}, подозрительных {row['n_predicted_bots']}, "
+              f"максимальный PSI {row['max_psi']:.4f}")
+        return finish("ok", " | ".join([row["action"]] + report["warnings"]))
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Анализ порций сессий")
+    parser.add_argument("file", nargs="?", type=Path, help="Путь к одной CSV-порции")
+    args = parser.parse_args()
+    if args.file is None:
+        run_reports()
+    elif update_batch(args.file) == "rejected":
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
